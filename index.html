@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Seconds Alive</title>
+<style>
+  :root { --accent: #ff9d6c; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Helvetica Neue", Arial, system-ui, sans-serif; color: #f2ece6;
+    background: radial-gradient(125% 125% at 50% 18%, #211722 0%, #14101a 55%, #0a070c 100%);
+    height: 100vh; overflow: hidden; display: grid; place-items: center;
+  }
+  .mono { font-variant-numeric: tabular-nums;
+          font-family: "SF Mono", "Roboto Mono", ui-monospace, Menlo, Consolas, monospace; }
+  #pulse { position: fixed; left: 50%; top: 42%; transform: translate(-50%,-50%); z-index: 0;
+           width: 70vh; height: 70vh; border-radius: 50%; pointer-events: none;
+           background: radial-gradient(circle, rgba(255,157,108,.16), rgba(255,157,108,0) 62%);
+           animation: beat 1.6s cubic-bezier(.66,0,.34,1) infinite; }
+  @keyframes beat { 0%,100%{transform:translate(-50%,-50%) scale(.92);opacity:.7}
+                    18%{transform:translate(-50%,-50%) scale(1.06);opacity:1}
+                    32%{transform:translate(-50%,-50%) scale(.97);opacity:.85} }
+  #card { position: relative; z-index: 1; text-align: center; padding: 0 5vw; width: 100%; }
+  #eyebrow { font-size: 2vh; letter-spacing: .4em; text-transform: uppercase; color: var(--accent); }
+  #secs { font-size: 17vh; font-weight: 200; line-height: 1; letter-spacing: -.02em; margin-top: 2.4vh; }
+  #secs .tick { color: var(--accent); }
+  #unit { font-size: 2.6vh; color: #b3a6b0; margin-top: 1.8vh; font-weight: 300; letter-spacing: .04em; }
+  #rows { display: flex; justify-content: center; gap: 7vw; margin-top: 5vh; }
+  .stat .v { font-size: 4.4vh; font-weight: 500; }
+  .stat .l { font-size: 1.7vh; letter-spacing: .2em; text-transform: uppercase; color: #94889a; margin-top: .7vh; }
+  #milestone { margin-top: 5vh; font-size: 2.2vh; color: #c8bcc6; }
+  #milestone b { color: var(--accent); font-weight: 600; }
+  #setup { max-width: 64vw; margin: 0 auto; font-size: 3.4vh; line-height: 1.4; color: #d8ccd4; }
+  #setup small { display: block; margin-top: 2vh; font-size: 2vh; color: #94889a; }
+  @media (orientation: portrait) { #secs { font-size: 9vh; } #rows { gap: 9vw; } }
+</style>
+</head>
+<body>
+  <div id="pulse"></div>
+  <div id="card"></div>
+<script>
+  const qs = new URLSearchParams(location.search);
+  if (qs.get("accent")) document.documentElement.style.setProperty("--accent", qs.get("accent"));
+  const card = document.getElementById("card");
+  const name = (qs.get("name") || "").trim();
+  const dobStr = qs.get("dob");
+
+  function parseDob(s) {
+    if (!s) return null;
+    // accept YYYY-MM-DD or full ISO; treat bare dates as local midnight
+    const d = new Date(/T/.test(s) ? s : s + "T00:00:00");
+    return isNaN(d) ? null : d;
+  }
+  const dob = parseDob(dobStr);
+
+  if (!dob) {
+    document.getElementById("pulse").style.display = "none";
+    card.innerHTML = `<div id="setup">Set a birthdate in this widget's settings
+      and watch every second since it tick by.<small>Format: YYYY-MM-DD</small></div>`;
+  } else {
+    card.innerHTML = `
+      <div id="eyebrow">${name ? name + " has been alive for" : "You have been alive for"}</div>
+      <div id="secs" class="mono">—</div>
+      <div id="unit">seconds — one more, now, and now, and now</div>
+      <div id="rows">
+        <div class="stat"><div class="v mono" id="days">—</div><div class="l">days</div></div>
+        <div class="stat"><div class="v mono" id="age">—</div><div class="l">years</div></div>
+        <div class="stat"><div class="v mono" id="heart">—</div><div class="l">≈ heartbeats</div></div>
+      </div>
+      <div id="milestone"></div>`;
+
+    const el = id => document.getElementById(id);
+    const groups = n => n.toLocaleString("en-US");
+    const t0 = dob.getTime();
+
+    // next clean milestone: the next whole 100-million-second mark
+    function nextMilestone(secs) {
+      const STEP = 1e8;                       // 100,000,000 s ≈ 3.17 years — frequent, satisfying
+      const next = Math.ceil((secs + 1) / STEP) * STEP;
+      const when = new Date(t0 + next * 1000);
+      return { next, when };
+    }
+
+    function yearsLived(now) {
+      let y = now.getFullYear() - dob.getFullYear();
+      const m = now.getMonth() - dob.getMonth();
+      if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) y--;
+      return y;
+    }
+
+    let prev = "";
+    function frame() {
+      requestAnimationFrame(frame);
+      const now = Date.now();
+      const secs = Math.floor((now - t0) / 1000);
+      if (secs < 0) return;
+      const s = groups(secs);
+      if (s !== prev) {
+        const cut = s.lastIndexOf(",");
+        el("secs").innerHTML = s.slice(0, cut + 1) + `<span class="tick">${s.slice(cut + 1)}</span>`;
+        prev = s;
+        el("days").textContent = groups(Math.floor(secs / 86400));
+        el("age").textContent = yearsLived(new Date(now));
+        el("heart").textContent = groups(Math.floor(secs / 60 * 1.15 / 1e6)) + "M"; // ~70 bpm
+        const { next, when } = nextMilestone(secs);
+        const dleft = Math.ceil((when - now) / 86400000);
+        el("milestone").innerHTML =
+          `next milestone — your <b>${groups(next)}</b>th second — in <b>${groups(dleft)}</b> day${dleft === 1 ? "" : "s"}`;
+      }
+    }
+    frame();
+  }
+</script>
+</body>
+</html>
